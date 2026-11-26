@@ -1,0 +1,1 @@
+"""XRFAI local web application."""

@@ -1,0 +1,5 @@
+numpy==2.2.6
+scipy==1.15.3
+pybaselines==1.2.1
+xraylib==4.3.0
+torch>=2.6

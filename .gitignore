@@ -1,0 +1,26 @@
+# Python and editors
+.venv/
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+.pytest_cache/
+.env
+.vscode/
+.idea/
+
+# Local measurements, runs and archives
+/_old/
+/data/
+/results/
+/training/local/
+/notebooks/local/
+
+# Model and data files, except the deployed assets
+*.joblib
+*.pkl
+*.npz
+*.pt
+!app/assets/cnn.pt
+!app/assets/vit.pt
+!app/assets/cnn_vit.pt
+!app/assets/logistic.npz
