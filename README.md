@@ -57,14 +57,6 @@ The scores are from a common development benchmark of 1,500 simulated spectra. T
 
 The supplied weights allow analysis without training. See [training instructions](training/README.md) to generate spectra and train the models.
 
-## Tests
-
-```powershell
-python -B tests/check_app.py
-python -B tests/check_analysis_export.py
-python -B tests/check_campaign.py
-```
-
 ## Limitations
 
 XRFAI provides qualitative element proposals, not concentrations or calibrated probabilities of presence. The seven experimental steel reference samples informed development and are not an independent validation dataset. Further experimental validation is needed, particularly for weak signals and overlapping emission lines.
