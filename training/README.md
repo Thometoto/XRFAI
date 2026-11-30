@@ -52,3 +52,15 @@ python -m training.compare_models --backgrounds training/local/backgrounds.npz -
 The command supports alternate checkpoints. The simulations use validation backgrounds, so this is a development benchmark, not independent real-spectrum validation. A different background library will give different scores.
 
 Deploy a new checkpoint by replacing the corresponding asset only after evaluation. Match the class order, energy grid and preprocessing. New runs and local data remain in `training/local/`.
+
+## Campaign supervision (experimental)
+
+Open `notebooks/campaign_final.ipynb` to reproduce the final synthetic experiment for all three neural classifiers. It compares a local logistic supervisor with one using information from the other spectra in the same campaign. Install the notebook dependencies and build the background library first. The notebook generates or loads a local feature dataset. You can also generate it directly:
+
+```powershell
+python -m training.campaign_final_dataset --backgrounds training/local/backgrounds.npz --output training/local/campaign_final_200.npz --campaigns 200 --seed 82317 --workers 4
+```
+
+The generator splits the validation background templates into disjoint partitions using seed 61317, then generates 200 campaigns with 2–8 spectra each. The notebook trains the supervisors and chooses experimental review thresholds on synthetic validation campaigns. It saves its coefficients and evaluation report under `training/local/`. The supplied application checkpoint is not overwritten.
+
+The trained supervisors prioritise possible omissions and false positives; they do not change the application's predictions. The measured reference spectra and the original background library are not distributed. The recorded results and their limitations are in [model evaluation](../docs/model_evaluation.md#campaign-supervision). A new background library will give different results.

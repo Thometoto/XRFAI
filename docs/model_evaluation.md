@@ -42,3 +42,19 @@ These are counts of reference-listed element proposals, not experimental F1 or v
 ## Deployment
 
 ViT is the default classifier; CNN, CNN + ViT, and logistic regression remain selectable. Physical peak/shoulder detection, candidate-line and artifact fitting, user review, and export stay separate from the learned scores. Model outputs are not calibrated probabilities. Identification of real samples still requires interpretation, particularly for overlapping lines and weak signals.
+
+## Campaign supervision
+
+The final experiment used 200 synthetic campaigns of 2–8 spectra. The training, validation and test partitions contained 120, 40 and 40 campaigns, respectively (594, 204 and 200 spectra). Entire campaigns and their background partitions were kept separate. Five additional material families were included in the test partition. Each neural classifier was kept fixed. The supervisor uses the classifier score, physical evidence and the corresponding evidence from the other spectra in the campaign.
+
+The following results use detectable simulation labels on the reserved test campaigns. The local model uses only the current spectrum; the collective model also uses the other spectra. Review thresholds were selected on the synthetic validation partition, not the test partition. The F1 gains below are from an **experimental offline add/remove policy**, not automatic corrections performed by the application.
+
+| Classifier | Original F1 | Local F1 | Collective F1 | Original FP / FN | Collective FP / FN |
+|---|---:|---:|---:|---:|---:|
+| ViT | 0.894 | 0.903 | 0.943 | 39 / 96 | 7 / 65 |
+| CNN | 0.888 | 0.900 | 0.925 | 14 / 123 | 26 / 70 |
+| CNN–ViT | 0.903 | 0.912 | 0.925 | 20 / 101 | 17 / 78 |
+
+On the seven measured development calibrants, the experimental policy increased agreement with listed elements for the CNN and CNN–ViT (apparent micro F1 0.471 to 0.549 and 0.611 to 0.658). ViT agreement was essentially unchanged (0.641 to 0.640). These figures assume unlisted elements are absent, which the incomplete reference lists cannot establish. The two calibrant families were evaluated separately. This is not independent real-spectrum detection accuracy.
+
+The application therefore uses the collective model only to suggest reviews in comparable campaigns. A genuine rare element can still be missed or wrongly flagged. Manual decisions are shown separately from learned scores, and no element is automatically added or removed. Further validation on independent measured campaigns is required. The final training notebook and dataset generator are linked in the [training instructions](../training/README.md#campaign-supervision-experimental).

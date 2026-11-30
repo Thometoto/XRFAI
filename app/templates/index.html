@@ -7,12 +7,22 @@
   <link rel="stylesheet" href="/static/style.css">
   <script src="/static/plot.js" defer></script>
   <script src="/static/app.js" defer></script>
+  <script src="/static/campaign.js" defer></script>
 </head>
 <body>
   <header class="toolbar">
     <strong class="brand">XRFAI</strong>
+    <div class="segmented" aria-label="Analysis mode">
+      <button id="mode-single" type="button" aria-pressed="true">Single spectrum</button>
+      <button id="mode-campaign" type="button" aria-pressed="false">Measurement campaign</button>
+    </div>
     <button id="open-file" type="button">Open spectrum</button>
-    <input id="file" type="file" accept=".txt,.csv,.tsv" hidden>
+    <input id="file" type="file" accept=".txt,.csv,.tsv,.zip,.png,.json" hidden>
+    <button id="open-folder" type="button" hidden title="Import one series of comparable measurements">Open folder</button>
+    <button id="open-multiple" type="button" hidden>Open files</button>
+    <button id="new-campaign" type="button" hidden>New campaign</button>
+    <input id="campaign-folder" type="file" webkitdirectory multiple hidden>
+    <input id="campaign-files" type="file" accept=".txt,.csv,.tsv,.zip,.png,.json" multiple hidden>
     <div class="file-info"><strong id="filename">No spectrum open</strong><span id="status"></span></div>
     <span id="calibration-status" class="badge" role="status">Not calibrated</span>
     <label class="model-select">Model
@@ -23,10 +33,22 @@
         <option value="logistic" data-threshold="0.9">Logistic regression</option>
       </select>
     </label>
-    <button id="identify" class="primary" type="button" disabled>Analyze</button>
-    <button id="save-analysis" type="button" disabled title="Download a ZIP with the TXT report and the current graph as a PNG">Export analysis</button>
+    <div class="toolbar-actions">
+      <button id="identify" class="primary" type="button" disabled>Analyze</button>
+      <button id="save-analysis" type="button" disabled title="Download a ZIP with the report, graph and reopenable analysis">Export analysis</button>
+      <button id="analyze-all" class="primary" type="button" hidden title="Analyze pending spectra, then check the series for possible omissions and false positives">Analyze all</button>
+      <button id="export-campaign" type="button" hidden>Export campaign</button>
+    </div>
   </header>
   <main>
+    <section id="campaign-panel" class="card campaign-panel" hidden>
+      <div class="plot-heading">
+        <h2>Measurement campaign</h2>
+        <button id="stop-batch" type="button" hidden>Stop after current</button>
+      </div>
+      <p id="campaign-status" class="help" role="status">No measurements imported.</p>
+      <div id="campaign-list" class="table-scroll campaign-list"></div>
+    </section>
     <p id="error" class="error-message" role="alert" hidden></p>
     <div class="workspace">
       <section class="card plot-card" aria-labelledby="plot-title">
@@ -41,12 +63,12 @@
         <div id="plot-area">
           <canvas id="plot" hidden aria-label="XRF spectrum. Scroll to zoom and drag to pan. Feature selection is also available in the review panel."></canvas>
           <div id="tooltip" class="plot-tooltip" hidden></div>
-          <button id="empty" type="button">Drop a TXT, CSV or TSV spectrum here, or browse</button>
+          <button id="empty" type="button">Drop a spectrum or saved analysis ZIP here, or browse</button>
         </div>
         <div class="plot-footer">
           <label class="checkbox"><input id="log-scale" type="checkbox" checked> Logarithmic counts</label>
           <label class="checkbox" id="overlay-control" hidden><input id="show-background" type="checkbox"> Show background</label>
-          <label class="checkbox" id="line-control" hidden><input id="show-reference-lines" type="checkbox"> Model reference lines</label>
+          <label class="checkbox" id="line-control" title="Theoretical line energies of model-proposed elements; not detected or confirmed peaks." hidden><input id="show-reference-lines" type="checkbox"> Model reference lines</label>
           <button id="reset-view" type="button" disabled>Reset zoom</button>
           <button id="mark-peak" type="button" disabled>Mark feature</button>
         </div>
@@ -119,9 +141,19 @@
             <div class="table-scroll all-scores"><table><thead><tr><th>Element</th><th>Score</th></tr></thead><tbody id="all-score-rows"></tbody></table></div>
           </details>
         </div>
-        <div class="review-actions"><button id="export-review" type="button" disabled>Export review JSON</button><span id="review-storage" class="help" role="status"></span></div>
+        <div class="review-actions"><span id="review-storage" class="help" role="status"></span></div>
       </section>
     </div>
+    <section id="campaign-results" class="card campaign-panel" hidden>
+      <div class="plot-heading">
+        <div><h2>Campaign overview</h2><p class="help">Model scores are not probabilities. Collective alerts and manual evidence are suggestions, never automatic changes.</p></div>
+        <label class="checkbox"><input id="campaign-all-elements" type="checkbox"> Show all elements</label>
+      </div>
+      <p id="campaign-notice" class="help" role="status"></p>
+      <p class="help campaign-legend"><span class="heat-sample"></span> Score · <strong>M</strong> user accepted · <strong>+?</strong> possible omission · <strong>−?</strong> possible false positive · <strong>R</strong> manual evidence in the campaign</p>
+      <div id="campaign-cell-detail" class="campaign-cell-detail" hidden></div>
+      <div id="campaign-matrix" class="table-scroll campaign-matrix"></div>
+    </section>
   </main>
 </body>
 </html>

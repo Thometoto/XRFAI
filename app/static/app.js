@@ -46,7 +46,6 @@ function syncControls() {
   byId("mark-peak").disabled = !peakResult || analyzing || Boolean(picking);
   byId("mark-peak").setAttribute("aria-pressed", String(markingPeak));
   byId("save-analysis").disabled = !peakResult || analyzing || exporting;
-  byId("export-review").disabled = !peakResult || analyzing;
   byId("reset-view").disabled = !hasData;
   byId("line-control").hidden = !identificationResult || view === "channels";
   byId("overlay-control").hidden = view !== "corrected" || !(backgroundResult || peakResult);
@@ -55,6 +54,7 @@ function syncControls() {
     button.setAttribute("aria-pressed", String(button.dataset.view === view));
   }
   plot.canvas.style.cursor = picking || markingPeak ? "crosshair" : "default";
+  window.campaign?.changed();
 }
 
 function resetReview() {
@@ -134,6 +134,10 @@ function clearSpectrum() {
 
 async function openFile(file) {
   if (!file) return;
+  if (/\.(zip|png|json)$/i.test(file.name)) {
+    await window.campaign.openSavedFile(file);
+    return;
+  }
   clearSpectrum();
   const version = revision;
   byId("filename").textContent = file.name;
@@ -380,6 +384,7 @@ function persistReview() {
     localStorage.setItem(reviewKey,JSON.stringify({decisions:peakDecisions,manual_energies:manualPeaks}));
     byId("review-storage").textContent = "Decisions saved in this browser. Export to keep a separate copy.";
   } catch { byId("review-storage").textContent = "Browser storage unavailable. Export to keep your decisions."; }
+  window.campaign?.changed();
 }
 
 function formatFitQuality(value) { return value > 99.9 && value < 100 ? ">99.9%" : `${value.toFixed(1)}%`; }
@@ -490,13 +495,6 @@ function analysisReport() {
     peaks:peakResult.peaks.map(p => ({...p,user_decision:reviewState(p),display_status:reviewText(p),display_quality:peakQualityText(p)})),parents:peakResult.parents,
     notice:peakResult.notice,physical_fit:peakResult.physical_fit};
 }
-byId("export-review").addEventListener("click",() => {
-  if (!peakResult) return;
-  const report = analysisReport();
-  const url = URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:"application/json"}));
-  const a = document.createElement("a"); a.href = url; a.download = "XRFAI_peak_review.json"; a.click();
-  setTimeout(() => URL.revokeObjectURL(url),1000);
-});
 
 function renderReview() {
   const root = byId("peak-review"), list = byId("peak-list"), detail = byId("peak-detail");
@@ -617,13 +615,19 @@ plot.onPick = async channel => {
   if (nearest) openReview(nearest);
 };
 
-for (const id of ["open-file", "empty"]) byId(id).addEventListener("click", () => byId("file").click());
-byId("file").addEventListener("change", event => openFile(event.target.files[0]));
+for (const id of ["open-file", "empty"]) byId(id).addEventListener("click", () => {
+  if (window.campaign?.active) byId("campaign-folder").click();
+  else byId("file").click();
+});
+byId("file").addEventListener("change", event => {openFile(event.target.files[0]); event.target.value = "";});
 for (const name of ["dragover", "dragleave", "drop"]) {
   plot.area.addEventListener(name, event => {
     event.preventDefault();
     plot.area.classList.toggle("dragover", name === "dragover");
-    if (name === "drop") openFile(event.dataTransfer.files[0]);
+    if (name === "drop") {
+      if (window.campaign?.active) window.campaign.importFiles(event.dataTransfer.files);
+      else openFile(event.dataTransfer.files[0]);
+    }
   });
 }
 for (const button of viewButtons) button.addEventListener("click", () => changeView(button.dataset.view));
@@ -651,6 +655,7 @@ byId("score-threshold").addEventListener("change", () => {
   }
   if (filter === "elements") renderCandidates();
   else renderPeakMarkers();
+  window.campaign?.changed();
 });
 for (const id of ["minimum-energy", "maximum-energy", "peak-sensitivity"]) {
   byId(id).addEventListener("change", () => {
@@ -686,11 +691,7 @@ byId("mark-peak").addEventListener("click", () => {
 
 syncControls();
 
-byId("save-analysis").addEventListener("click",async () => {
-  if (!peakResult) return;
-  const version = revision;
-  exporting = true; syncControls();
-  try {
+async function buildAnalysisArchive(session = captureSpectrum()) {
     const report = analysisReport();
     report.spectrum = peakResult.spectrum;
     report.plot_view = {axis:view === "channels" ? "channel" : "keV", view,
@@ -709,15 +710,24 @@ byId("save-analysis").addEventListener("click",async () => {
     ctx.drawImage(plot.canvas,0,Math.round(100*ratio));
     byId("review-storage").textContent = "Preparing analysis download…";
     const response = await fetch("/api/export",{method:"POST",headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({report,image_png:image.toDataURL("image/png")})});
+      body:JSON.stringify({report,session,image_png:image.toDataURL("image/png")})});
     if (!response.ok) {
       const error = await response.json(); throw new Error(error.error || "Unable to save the analysis.");
     }
-    const url = URL.createObjectURL(await response.blob());
+    return {blob: await response.blob(), filename: report.filename};
+}
+
+byId("save-analysis").addEventListener("click",async () => {
+  if (!peakResult) return;
+  const version = revision;
+  exporting = true; syncControls();
+  try {
+    const {blob,filename} = await buildAnalysisArchive();
+    const url = URL.createObjectURL(blob);
     const a = document.createElement("a"); a.href = url;
-    a.download = `${report.filename.replace(/\.[^.]+$/, "").replace(/[<>:"/\\|?*\x00-\x1f]/g,"_")}_analysis.zip`;
+    a.download = `${filename.replace(/\.[^.]+$/, "").replace(/[<>:"/\\|?*\x00-\x1f]/g,"_")}_analysis.zip`;
     a.click(); setTimeout(() => URL.revokeObjectURL(url),1000);
-    if (version === revision) byId("review-storage").textContent = "Download prepared: analysis.txt and spectrum.png.";
+    if (version === revision) byId("review-storage").textContent = "Download prepared: report, graph and reopenable analysis.";
   } catch(error) { if (version === revision) byId("review-storage").textContent = error.message; }
   finally { exporting = false; syncControls(); }
 });

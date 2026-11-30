@@ -1,6 +1,6 @@
 # XRFAI
 
-XRFAI helps identify elements in X-ray fluorescence (XRF) spectra acquired with a molybdenum tube in air. It combines multi-label classification, peak and shoulder detection, and physical spectral fitting. The classifiers cover 87 elements between 1 and 16 keV.
+XRFAI helps identify elements in X-ray fluorescence (XRF) spectra acquired with a molybdenum tube in air. It combines multi-label classification, peak and shoulder detection, physical spectral fitting and review of comparable measurement campaigns. The classifiers cover 87 elements between 1 and 16 keV.
 
 ![Analysis workflow](docs/figures/architecture_xrfai.png)
 
@@ -22,7 +22,15 @@ After installation, you can also open `Launch-XRFAI.bat`. The local application 
 2. Calibrate the energy using Ar and Mo, or select two reference peaks manually.
 3. Select a classifier and analyse the spectrum. The models use the same 1–16 keV grid and SNIP-based preprocessing.
 4. Review peaks, shoulders and proposed elements or artefacts. The physical fit uses the original counts separately from the classifier scores.
-5. Export the analysis as a text report with a spectrum image, or save the review as JSON.
+5. Export the analysis as a ZIP containing `analysis.txt` and `spectrum.png`. The PNG stores the complete editable analysis in compressed metadata, without changing the plot. Use **Open spectrum** with the ZIP or its original PNG to resume the analysis. Earlier ZIPs with `analysis.json` are still supported. Avoid editing or converting the PNG if the analysis will be reopened, as other software may remove its metadata.
+
+### Measurement campaign
+
+Select **Measurement campaign** to import a folder or several spectra. Use one campaign for a series of comparable samples, and start a new campaign for a different sample family. Select a measurement to view, calibrate or review it. **Analyze all** processes the pending measurements and then runs the collective check automatically.
+
+The collective check uses a trained logistic supervisor with the selected neural classifier (ViT, CNN or CNN–ViT). It uses the model scores, physical evidence and the other analyzed spectra in the campaign to suggest possible omissions and false positives. These suggestions do not change predictions or the user's decisions. Select a heatmap cell for details or to inspect the spectrum. Logistic regression remains available for independent analysis but has no trained collective supervisor.
+
+**Export campaign** downloads a ZIP with the campaign summary and reopenable per-spectrum analysis archives. Open that ZIP using **Open files** to restore the saved analyses. The supervisor was trained on synthetic campaigns of two to eight spectra. See [campaign evaluation](docs/model_evaluation.md#campaign-supervision) for the results and limitations.
 
 ## Models
 
@@ -40,12 +48,12 @@ The scores are from a common development benchmark of 1,500 simulated spectra. T
 | Folder | Contents |
 |---|---|
 | `app/` | Web interface, preprocessing, classifiers and physical analysis |
-| `app/assets/` | Trained models and K/L line catalogue |
+| `app/assets/` | Trained classifiers, campaign supervisors and K/L line catalogue |
 | `training/` | Spectrum generation, training and model comparison |
-| `notebooks/` | ViT and CNN–ViT experiments |
+| `notebooks/` | ViT, CNN–ViT and final campaign experiments |
 | `examples/` | Synthetic example spectrum |
 | `docs/` | Evaluation results and research figures |
-| `tests/` | Application and export checks |
+| `tests/` | Application, export and campaign checks |
 
 The supplied weights allow analysis without training. See [training instructions](training/README.md) to generate spectra and train the models.
 
@@ -54,6 +62,7 @@ The supplied weights allow analysis without training. See [training instructions
 ```powershell
 python -B tests/check_app.py
 python -B tests/check_analysis_export.py
+python -B tests/check_campaign.py
 ```
 
 ## Limitations

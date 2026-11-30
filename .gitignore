@@ -24,3 +24,4 @@ __pycache__/
 !app/assets/vit.pt
 !app/assets/cnn_vit.pt
 !app/assets/logistic.npz
+!app/assets/campaign_supervisors.npz
