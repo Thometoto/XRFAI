@@ -130,7 +130,7 @@ def analyze_peaks(counts, energies, minimum=1., maximum=16., method="snip",
         peak["counts_at_peak"] = float(measured[peak["index"]])
         peak["net_counts_at_peak"] = float(measured[peak["index"]]-background[peak["index"]])
     from app.physical_fit import verify_peaks
-    physical = verify_peaks([p for p in visible if p["origin"]!="shoulder"],parents,energy,measured)
+    physical = verify_peaks([p for p in visible if p["origin"]!="shoulder"],parents,energy,measured,selected["energies"])
     for peak in visible:
         if peak["origin"]=="shoulder":
             peak["automatic_choices"] = []

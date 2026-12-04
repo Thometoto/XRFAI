@@ -4,7 +4,7 @@ const byId = id => document.getElementById(id);
 const plot = new SpectrumPlot("plot", "plot-area", "tooltip", "log-scale");
 const viewButtons = [...document.querySelectorAll("[data-view]")];
 const filterButtons = [...document.querySelectorAll("[data-filter]")];
-let counts = [], calibration = null, backgroundResult = null;
+let counts = [], exposureSeconds = null, calibration = null, backgroundResult = null;
 let peakResult = null, identificationResult = null;
 let peakDecisions = {}, manualPeaks = [], reviewKey = null;
 let shoulderPreviewPlots = [];
@@ -69,19 +69,34 @@ function resetReview() {
 
 function renderSpectrum({keepZoom = false} = {}) {
   byId("empty").hidden = Boolean(counts.length);
+  const legend = byId("element-legend");
+  legend.hidden = true;
   if (!counts.length) { plot.clear(); syncControls(); return; }
   const previous = {start: plot.start, step: plot.step, size: plot.counts.length, view: plot.view};
   const isRaw = view === "channels" || !calibration;
-  const correction = view === "corrected" ? (backgroundResult || peakResult?.spectrum) : null;
+  const showElements = !isRaw && view === "corrected" && filter === "elements" && peakResult;
+  const correction = view === "corrected"
+    ? (showElements ? peakResult.spectrum : backgroundResult || peakResult?.spectrum) : null;
   let energies = isRaw ? null : calibration.energies;
-  let curves = [{label: "Measured counts", counts, color: "#00796f"}];
+  let curves = [{label: "Measured counts", counts, color: "#182222"}];
   if (correction) {
     energies = correction.energies;
-    curves = [{label: "Background-subtracted counts", counts: correction.corrected, color: "#00796f"}];
+    curves = [{label: "Background-subtracted counts", counts: correction.corrected, color: "#182222"}];
     if (byId("show-background").checked) {
       curves.push({label: "Measured counts", counts: correction.counts, color: "#4158a0"},
         {label: "Estimated background", counts: correction.background, color: "#a85e13"});
     }
+  }
+  if (showElements && correction) {
+    const components = elementCurves(correction);
+    curves.push(...components);
+    legend.hidden = !components.length;
+    legend.replaceChildren(...(components.length ? curves : []).map(curve => {
+      const key = document.createElement("span");
+      key.style.setProperty("--curve-color", curve.color);
+      key.textContent = curve.label;
+      return key;
+    }));
   }
   const threshold = Math.max(0.1, numericInput("linear-threshold") || 100);
   plot.label = isRaw ? "Channel" : "Energy (keV)";
@@ -90,7 +105,7 @@ function renderSpectrum({keepZoom = false} = {}) {
   if (keepZoom && previous.size === plot.counts.length && previous.start === plot.start && previous.step === plot.step) {
     plot.view = previous.view;
   }
-  byId("plot-title").textContent = correction
+  byId("plot-title").textContent = !legend.hidden ? "Fitted element contributions" : correction
     ? `${backgroundResult?.method === "arpls" ? "arPLS" : "SNIP"}-corrected spectrum`
     : isRaw ? "Raw spectrum" : "Calibrated spectrum";
   renderPeakMarkers();
@@ -116,7 +131,7 @@ async function changeView(next) {
 
 function clearSpectrum() {
   revision++;
-  counts = []; calibration = null; backgroundResult = null;
+  counts = []; exposureSeconds = null; calibration = null; backgroundResult = null;
   calibrating = analyzing = updatingDisplay = false;
   picking = null; view = "channels"; filter = "pending";
   byId("file").value = "";
@@ -152,6 +167,7 @@ async function openFile(file) {
     if (!response.ok) throw new Error(data.error || "Unable to read this spectrum.");
     if (version !== revision) return;
     counts = data.counts;
+    exposureSeconds = data.exposure_seconds ?? null;
     byId("status").textContent = `${counts.length.toLocaleString("en-US")} channels`;
     await runCalibration("automatic");
   } catch (error) {
@@ -331,6 +347,42 @@ function reviewState(peak) {
 function automaticChoices(peak) {
   return !reviewState(peak) ? (peak.automatic_choices || []) : [];
 }
+function retainedCandidates(peak) {
+  const decision = reviewState(peak);
+  const keys = decision?.action === "accepted" ? (decision.selected || []) : automaticChoices(peak);
+  return peak.candidates.filter(c => !c.included_in && keys.includes(c.key));
+}
+
+function elementCurves(spectrum, overBackground = false) {
+  const palette = ["#2563eb", "#ad1183", "#00856e", "#d26707", "#6d4cc5",
+    "#b92837", "#087988", "#856010", "#cc3e80", "#3b7810"];
+  const components = new Map(), seen = new Set();
+  for (const peak of peakResult?.peaks || []) {
+    for (const candidate of retainedCandidates(peak)) {
+      const profile = candidate.plot_profile;
+      if (candidate.kind !== "element" || !profile?.counts?.some(value => value > 0)) continue;
+      const key = candidate.key + "@" + profile.start;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      if (!components.has(candidate.element)) {
+        components.set(candidate.element, Array(spectrum.energies.length).fill(null));
+      }
+      const values = components.get(candidate.element);
+      for (let i = 0; i < profile.counts.length; i++) {
+        const bin = profile.start + i;
+        if (profile.counts[i] > 0 && bin >= 0 && bin < values.length) {
+          values[bin] = (values[bin] || 0) + profile.counts[i];
+        }
+      }
+    }
+  }
+  return [...components].sort(([a], [b]) => a.localeCompare(b)).map(([label, values], index) => ({
+    label,
+    counts: overBackground ? values.map((value, i) => value === null ? null : value + spectrum.background[i]) : values,
+    color: palette[index] || "hsl(" + (index * 137.508 % 360) + " 65% 37%)", lineWidth: 2,
+  }));
+}
+
 function needsReview(peak) {
   const decision = reviewState(peak);
   return decision?.action === "review" || (!decision && !automaticChoices(peak).length);
@@ -438,9 +490,9 @@ function addShoulderPreview(container,peak) {
 function addChoices(details, peak) {
   const decision = reviewState(peak);
   const fieldset = document.createElement("fieldset"), legend = document.createElement("legend");
-  legend.textContent = "Possible interpretations (multiple allowed)"; fieldset.appendChild(legend);
+  legend.textContent = "Possible interpretations"; fieldset.appendChild(legend);
   const rejected = document.createElement("details"), rejectedTitle = document.createElement("summary");
-  rejectedTitle.textContent = "Energy coincidences not supported by this fit"; rejected.appendChild(rejectedTitle);
+  rejectedTitle.textContent = "Unsupported matches"; rejected.appendChild(rejectedTitle);
   for (const candidate of peak.candidates) {
     if (candidate.included_in) continue;
     const label = document.createElement("label"), checkbox = document.createElement("input"), text = document.createElement("span");
@@ -449,13 +501,21 @@ function addChoices(details, peak) {
     const score = identificationResult?.results.find(r => r.element === candidate.element)?.score;
     const position = candidate.transitions?.length > 1 ? `${Math.min(...candidate.transitions.map(t => t.energy_keV)).toFixed(3)}–${Math.max(...candidate.transitions.map(t => t.energy_keV)).toFixed(3)}` : candidate.energy_keV.toFixed(3);
     const displayedFit = candidate.family_fit || candidate.fit;
-    text.textContent = `${candidate.label} · ${position} keV${score !== undefined ? ` · model score ${score.toFixed(3)}` : ""}. ${displayedFit?.fit_quality_percent !== undefined && displayedFit?.fit_quality_percent !== null ? ` · local fit ${formatFitQuality(displayedFit.fit_quality_percent)}` : ""}. ${candidate.evidence}`;
-    const companions = candidate.companion_regions_keV || [];
-    if (companions.length) {
-      const energies = companions.map(energy => energy.toFixed(3)).join(", ");
-      text.textContent += ` Check companion region(s) near ${energies} keV.`;
+    const quality = displayedFit?.fit_quality_percent;
+    text.textContent = `${candidate.label} · ${position} keV`;
+    if (Number.isFinite(quality)) {
+      text.textContent += ` · fit ${formatFitQuality(quality)}`;
     }
-    text.title = candidate.transitions?.map(t => `${t.name}: ${t.energy_keV.toFixed(4)} keV`).join("; ") || candidate.evidence;
+
+    const companions = candidate.companion_regions_keV || [];
+    text.title = [
+      score !== undefined ? `Model score ${score.toFixed(3)}` : "",
+      candidate.evidence,
+      companions.length
+        ? `Companion regions: ${companions.map(e => e.toFixed(3)).join(", ")} keV`
+        : "",
+      ...(candidate.transitions || []).map(t => `${t.name}: ${t.energy_keV.toFixed(4)} keV`),
+    ].filter(Boolean).join("\n");
     label.append(checkbox,text);
     if (candidate.physical_status === "not_supported") rejected.appendChild(label);
     else fieldset.appendChild(label);
@@ -489,6 +549,7 @@ function analysisReport() {
   return {format:"xrfai-peak-review-v1",filename:byId("filename").textContent,
     exported_at:new Date().toISOString(),review_key:peakResult.review_key,settings:peakResult.settings,
     source:byId("source").value,environment:byId("environment").value,
+    exposure_seconds:exposureSeconds,
     calibration:{mode:calibration.mode,gain:calibration.gain,offset:calibration.offset,references:calibration.references},
     background_step3:backgroundResult ? {method:backgroundResult.method,parameters:backgroundResult.parameters,converged:backgroundResult.converged,warnings:backgroundResult.warnings} : null,
     model:identificationResult ? {name:identificationResult.model,threshold:scoreThreshold(),scores:identificationResult.results,preprocessing:identificationResult.preprocessing,checkpoint:identificationResult.checkpoint} : null,
@@ -537,30 +598,47 @@ function renderReview() {
   const title = document.createElement("h3"); title.tabIndex = -1;
   title.textContent = `${current.id} · ${current.energy_keV.toFixed(4)} keV`;
   const info = document.createElement("p"); info.className = "help";
-  info.textContent = `${Math.round(current.net_counts_at_peak).toLocaleString("en-US")} net counts at feature · Local fit ${peakQualityText(current)}`;
+  info.textContent = `${Math.round(current.net_counts_at_peak).toLocaleString("en-US")} net counts`;
   detail.append(title, info);
   if (current.origin === "shoulder") addShoulderPreview(detail, current);
   addChoices(detail, current);
 }
 
 function openReview(peak) {
+  const leavingElements = filter === "elements";
   if (filter === "elements" || (filter === "pending" && !needsReview(peak))) filter = "all";
   selectedPeak = peak.id;
+  if (leavingElements) renderSpectrum({keepZoom: true});
   renderReview(); renderPeakMarkers();
   byId("peak-list").querySelector("[aria-pressed=true]")?.scrollIntoView({block: "nearest"});
   byId("peak-detail").querySelector("h3")?.focus({preventScroll: true});
   byId("peak-detail").scrollIntoView({block: "nearest"});
 }
 
+function featureMarkers(start, step) {
+  return (peakResult?.peaks || []).flatMap((peak, index) => {
+    const decision = reviewState(peak);
+    const retained = decision?.action === "accepted" || automaticChoices(peak).length > 0;
+    const labels = retainedCandidates(peak).map(candidate =>
+      candidate.kind === "element" ? candidate.label : candidate.kind === "escape" ? "Escape" : "Pile-up");
+    const name = retained ? [...new Set(labels)].join(" + ") || decision?.custom || peak.id : peak.id;
+    return [{
+      channel: (peak.energy_keV - start) / step,
+      label: peak.id === selectedPeak ? name + " ▸" : name,
+      row: index % 3,
+      color: retained ? "#00796f" : decision?.action === "ignored" ? "#64748b" :
+        peak.origin === "shoulder" ? "#7c3aed" : "#b96a06",
+    }];
+  });
+}
+
 function renderPeakMarkers() {
-  const peaks = view === "channels" ? [] : peakResult?.peaks || [];
-  plot.markers = peaks.map((peak, index) => ({
-    channel: (peak.energy_keV - plot.start) / plot.step,
-    label: peak.id === selectedPeak ? `${peak.id} ▸` : peak.id,
-    row: index % 3,
-    color: reviewState(peak)?.action === "accepted" || automaticChoices(peak).length ? "#00796f" :
-      reviewState(peak)?.action === "ignored" ? "#64748b" : peak.origin === "shoulder" ? "#7c3aed" : "#b96a06",
-  }));
+  if (filter === "elements") {
+   plot.markers = [];
+    plot.hideHover();
+    return;
+  }
+  plot.markers = view === "channels" ? [] : featureMarkers(plot.start, plot.step);
   if (view !== "channels" && identificationResult && byId("show-reference-lines").checked) {
     const threshold = scoreThreshold();
     const names = new Set(identificationResult.results.filter(row => row.score >= threshold).map(row => row.element));
@@ -631,7 +709,17 @@ for (const name of ["dragover", "dragleave", "drop"]) {
   });
 }
 for (const button of viewButtons) button.addEventListener("click", () => changeView(button.dataset.view));
-for (const button of filterButtons) button.addEventListener("click", () => { filter = button.dataset.filter; renderReview(); });
+for (const button of filterButtons) button.addEventListener("click", async () => {
+  const leavingElements = filter === "elements";
+  filter = button.dataset.filter;
+  if (filter === "elements" && peakResult) {
+    if (view === "corrected") renderSpectrum({keepZoom: true});
+    else await changeView("corrected");
+  } else if (leavingElements) {
+    renderSpectrum({keepZoom: true});
+  }
+  renderReview();
+});
 for (const index of [1, 2]) byId(`pick-${index}`).addEventListener("click", () => {
   picking = index; markingPeak = false; view = "channels";
   message("pick-status", `Click the raw spectrum to set channel ${index}.`);
@@ -693,21 +781,53 @@ syncControls();
 
 async function buildAnalysisArchive(session = captureSpectrum()) {
     const report = analysisReport();
-    report.spectrum = peakResult.spectrum;
-    report.plot_view = {axis:view === "channels" ? "channel" : "keV", view,
-      minimum:plot.start+plot.step*plot.view.left, maximum:plot.start+plot.step*plot.view.right,
-      logarithmic:plot.log.checked,linear_threshold_counts:plot.linearThreshold};
-    plot.hideHover();
-    const ratio = plot.canvas.width / plot.canvas.clientWidth;
-    const image = document.createElement("canvas"); image.width = plot.canvas.width;
-    image.height = plot.canvas.height + Math.round(100*ratio);
-    const ctx = image.getContext("2d"); ctx.fillStyle = "white"; ctx.fillRect(0,0,image.width,image.height);
-    ctx.fillStyle = "#13233d"; ctx.font = `${20*ratio}px sans-serif`;
-    ctx.fillText(`XRFAI — ${report.filename}`,20*ratio,28*ratio,image.width-40*ratio);
-    ctx.font = `${12*ratio}px sans-serif`;
-    ctx.fillText(`${report.exported_at} · ${byId("plot-title").textContent}`,20*ratio,51*ratio,image.width-40*ratio);
-    ctx.fillText("Green markers: retained · Orange: pending · Purple: shoulder · Gray: ignored",20*ratio,73*ratio,image.width-40*ratio);
-    ctx.drawImage(plot.canvas,0,Math.round(100*ratio));
+    const spectrum = peakResult.spectrum;
+    const energies = spectrum.energies;
+    const start = energies[0], step = energies[1] - start;
+    const curves = [
+      {label: "Measured counts", counts: spectrum.counts, color: "#182222"},
+      {label: "Estimated background", counts: spectrum.background, color: "#a84a1a"},
+      ...elementCurves(spectrum, true),
+    ];
+    report.spectrum = spectrum;
+    report.plot_view = {axis: "keV", view: "measured", minimum: start, maximum: energies.at(-1),
+      logarithmic: plot.log.checked, linear_threshold_counts: null};
+
+    const width = 1200, plotWidth = 980, heading = 46, ratio = 2, rowHeight = 21;
+    const legendHeight = 32 + curves.length * rowHeight + (curves.length > 2 ? 26 : 0);
+    const graphHeight = Math.max(580, legendHeight + 40);
+    const height = heading + graphHeight + 14;
+    const image = document.createElement("canvas");
+    image.width = width * ratio; image.height = height * ratio;
+    const ctx = image.getContext("2d");
+    ctx.scale(ratio, ratio);
+    ctx.fillStyle = "white"; ctx.fillRect(0, 0, width, height);
+    ctx.fillStyle = "#13233d"; ctx.font = "20px sans-serif";
+    ctx.fillText(report.filename, 62, 33, width - 80);
+    ctx.save(); ctx.translate(0, heading);
+    drawSpectrum(ctx, plotWidth, graphHeight, {curves, start, step, label: "Energy (keV)",
+      view: {left: 0, right: energies.length - 1}, logarithmic: plot.log.checked, linearThreshold: null,
+      markers: []});
+    ctx.restore();
+
+    const legendX = plotWidth + 14, legendY = heading + 18;
+    ctx.fillStyle = "#f4f7f6";
+    ctx.fillRect(legendX, legendY, width - legendX - 18, legendHeight);
+    const textX = legendX + 12;
+    ctx.textAlign = "left"; ctx.fillStyle = "#13233d"; ctx.font = "bold 13px sans-serif";
+    ctx.fillText("Spectrum", textX, legendY + 19);
+    let y = legendY + 39;
+    for (const [i, curve] of curves.entries()) {
+      if (i === 2) {
+        ctx.fillStyle = "#13233d"; ctx.font = "bold 13px sans-serif";
+        ctx.fillText("Elements", textX, y + 3);
+        y += 24;
+      }
+      ctx.fillStyle = curve.color; ctx.fillRect(textX, y - 5, 19, 3);
+      ctx.fillStyle = "#13233d"; ctx.font = "12px sans-serif";
+      ctx.fillText(curve.label, textX + 27, y);
+      y += rowHeight;
+    }
     byId("review-storage").textContent = "Preparing analysis download…";
     const response = await fetch("/api/export",{method:"POST",headers:{"Content-Type":"application/json"},
       body:JSON.stringify({report,session,image_png:image.toDataURL("image/png")})});

@@ -15,7 +15,7 @@ const campaignInputs = ["source", "environment", "channel-1", "channel-2", "ener
 const campaignLabels = ["filename", "status", "calibration-status", "identification-status", "review-storage", "error", "background-warning", "peak-summary"];
 
 function captureSpectrum() {
-  return {counts, calibration, backgroundResult, peakResult, identificationResult, peakDecisions,
+  return {counts, exposureSeconds, calibration, backgroundResult, peakResult, identificationResult, peakDecisions,
     manualPeaks, reviewKey, view, filter, selectedPeak, zoom: {...plot.view},
     inputs: Object.fromEntries(campaignInputs.map(id => [id, byId(id).type === "checkbox" ? byId(id).checked : byId(id).value])),
     labels: Object.fromEntries(campaignLabels.map(id => [id, byId(id).textContent]))};
@@ -26,6 +26,7 @@ function restoreSpectrum(state) {
   revision++;
   ({counts, calibration, backgroundResult, peakResult, identificationResult, peakDecisions,
     manualPeaks, reviewKey, view, filter, selectedPeak} = state);
+  exposureSeconds = state.exposureSeconds ?? null;
   picking = null; markingPeak = false;
   calibrating = analyzing = updatingDisplay = false;
   for (const id of campaignInputs) {

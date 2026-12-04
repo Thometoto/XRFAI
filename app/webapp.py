@@ -11,12 +11,12 @@ from urllib.parse import urlsplit
 import webbrowser
 
 if __package__:
-    from .spectrum import MAX_FILE_BYTES, read_raw_spectrum
+    from .spectrum import MAX_FILE_BYTES, read_spectrum_file
     from .calibration import calibrate_spectrum
     from .processing import select_energy_range
     from .background import subtract_background
 else:
-    from spectrum import MAX_FILE_BYTES, read_raw_spectrum
+    from spectrum import MAX_FILE_BYTES, read_spectrum_file
     from calibration import calibrate_spectrum
     from processing import select_energy_range
     from background import subtract_background
@@ -81,7 +81,7 @@ class Handler(BaseHTTPRequestHandler):
             if len(content) != size:
                 raise ValueError("Incomplete upload. Please try again.")
             if route == "/api/spectrum":
-                self.send_json({"counts": read_raw_spectrum(content)})
+                self.send_json(read_spectrum_file(content))
             elif route == "/api/open-analysis":
                 from app.export_analysis import read_analysis
                 self.send_json(read_analysis(content))

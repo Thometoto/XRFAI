@@ -65,6 +65,7 @@
           <div id="tooltip" class="plot-tooltip" hidden></div>
           <button id="empty" type="button">Drop a spectrum or saved analysis ZIP here, or browse</button>
         </div>
+        <div id="element-legend" class="element-legend" aria-label="Spectrum legend" hidden></div>
         <div class="plot-footer">
           <label class="checkbox"><input id="log-scale" type="checkbox" checked> Logarithmic counts</label>
           <label class="checkbox" id="overlay-control" hidden><input id="show-background" type="checkbox"> Show background</label>
@@ -146,7 +147,7 @@
     </div>
     <section id="campaign-results" class="card campaign-panel" hidden>
       <div class="plot-heading">
-        <div><h2>Campaign overview</h2><p class="help">Model scores are not probabilities. Collective alerts and manual evidence are suggestions, never automatic changes.</p></div>
+        <div><h2>Campaign overview</h2></div>
         <label class="checkbox"><input id="campaign-all-elements" type="checkbox"> Show all elements</label>
       </div>
       <p id="campaign-notice" class="help" role="status"></p>

@@ -41,11 +41,12 @@ def utc_date(value):
         return cell(value)
 
 
-def analysis_text(report):
+def parameters_text(report):
     calibration = report.get("calibration", {})
     settings = report.get("settings", {})
     model = report.get("model")
-    rows = ["XRFAI — ANALYSIS", f"Source: {cell(report.get('filename'))}",
+    rows = ["XRFAI — MEASUREMENT PARAMETERS", f"Source: {cell(report.get('filename'))}",
+            f"Exposure time (s): {cell(report.get('exposure_seconds'))}",
             f"Exported at (UTC): {utc_date(report.get('exported_at'))}",
             f"Excitation source: {cell(report.get('source'))}; environment: {cell(report.get('environment'))}",
             "", "CALIBRATION", f"Mode: {cell(calibration.get('mode'))}",
@@ -71,13 +72,15 @@ def analysis_text(report):
         rows.append("\t".join(cell(v) for v in [peak.get("id"), peak.get("origin"),
                     f"{peak['energy_keV']:.6f}", peak.get("display_quality"),
                     peak.get("display_status"), proposals]))
-    rows += ["", "ANALYSIS SPECTRUM — ORIGINAL AND SNIP-CORRECTED NATIVE BINS",
-             "Channel\tEnergy (keV)\tMeasured counts\tEstimated background\tCorrected counts"]
-    spectrum = report.get("spectrum", {})
-    for ch, e, n, b, corrected in zip(spectrum.get("channels", []), spectrum.get("energies", []),
-                                     spectrum.get("counts", []), spectrum.get("background", []),
-                                     spectrum.get("corrected", [])):
-        rows.append(f"{ch}\t{e:.6f}\t{n}\t{b:.6f}\t{corrected:.6f}")
+    return "\n".join(rows) + "\n"
+
+
+def spectrum_text(spectrum):
+    """Export the measured counts on the analyzed native channels."""
+    rows = ["Channel\tCount\tEnergy (keV)"]
+    for channel, count, energy in zip(spectrum.get("channels", []),
+                                      spectrum.get("counts", []), spectrum.get("energies", [])):
+        rows.append(f"{channel}\t{count}\t{energy:.6f}")
     return "\n".join(rows) + "\n"
 
 
@@ -102,7 +105,8 @@ def analysis_archive(data):
         image = embed_session(image, raw)
     output = BytesIO()
     with ZipFile(output, "w", compression=ZIP_DEFLATED) as archive:
-        archive.writestr("analysis.txt", analysis_text(report).encode("utf-8-sig"))
+        archive.writestr("parameters.txt", parameters_text(report).encode("utf-8-sig"))
+        archive.writestr("spectrum_analysis.txt", spectrum_text(report.get("spectrum", {})).encode("utf-8-sig"))
         archive.writestr("spectrum.png", image)
     return output.getvalue()
 
@@ -165,6 +169,9 @@ def validate_session(state):
     if not isinstance(state, dict) or not required.issubset(state):
         raise ValueError("This file does not contain a complete XRFAI analysis session.")
     validate_counts(state["counts"])
+    exposure = state.get("exposureSeconds")
+    if exposure is not None and (type(exposure) not in (int, float) or not 0 <= exposure < float("inf")):
+        raise ValueError("The saved exposure time is invalid.")
     cal, peaks, identification = state["calibration"], state["peakResult"], state["identificationResult"]
     if (not isinstance(cal, dict) or not isinstance(cal.get("energies"), list)
             or len(cal["energies"]) != len(state["counts"]) or not isinstance(cal.get("references"), list)

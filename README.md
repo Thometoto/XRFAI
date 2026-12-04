@@ -22,7 +22,7 @@ After installation, you can also open `Launch-XRFAI.bat`. The local application 
 2. Calibrate the energy using Ar and Mo, or select two reference peaks manually.
 3. Select a classifier and analyse the spectrum. The models use the same 1–16 keV grid and SNIP-based preprocessing.
 4. Review peaks, shoulders and proposed elements or artefacts. The physical fit uses the original counts separately from the classifier scores.
-5. Export the analysis as a ZIP containing `analysis.txt` and `spectrum.png`. The PNG stores the complete editable analysis in compressed metadata, without changing the plot. Use **Open spectrum** with the ZIP or its original PNG to resume the analysis. Earlier ZIPs with `analysis.json` are still supported. Avoid editing or converting the PNG if the analysis will be reopened, as other software may remove its metadata.
+5. Export the analysis as a ZIP containing `spectrum.png`, `parameters.txt` and `spectrum_analysis.txt`. The parameters include the exposure time when the raw spectrum starts with a numeric header such as `# 1800.0` (seconds). The PNG stores the complete editable analysis in compressed metadata, without changing the plot. Use **Open spectrum** with the ZIP or its original PNG to resume the analysis. Earlier ZIPs with `analysis.json` are still supported. Avoid editing or converting the PNG if the analysis will be reopened, as other software may remove its metadata.
 
 ### Measurement campaign
 

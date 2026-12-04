@@ -170,6 +170,7 @@ def verify_unresolved_k(peak, candidate, energy, counts, nuisance):
                 c["family_fit"] = other
                 c["evidence"]="Not supported as the main cause by the complete family/companion check; traces are not excluded."
     candidate["fit"] = fitted
+    candidate["plot_lines"] = lines
     candidate["unresolved_family_comparisons"] = comparisons
     candidate["evidence"]="Complete Kalpha + unresolved Kbeta profile fitted jointly; beta is not required as a separate peak."
     candidate["physical_status"]="inconclusive" if ambiguous else "supported_unresolved"
@@ -178,7 +179,21 @@ def verify_unresolved_k(peak, candidate, energy, counts, nuisance):
             c["included_in"] = candidate["key"]
 
 
-def verify_peaks(peaks, parents, energy, counts):
+def plot_profile(energy, lines, fit):
+    """Sample one fitted component on the visible native-energy grid."""
+    centers = [position + fit["offset_keV"] for position, _ in lines]
+    margin = 5 * fit["fwhm_keV"] / 2.35482
+    start, stop = map(int, np.searchsorted(energy, (min(centers) - margin, max(centers) + margin)))
+    if stop <= start:
+        return None
+    step = float(energy[1] - energy[0])
+    component = fit["areas_counts"][0] * shape(
+        energy[start:stop], step, lines, fit["offset_keV"], fit["fwhm_keV"]
+    )
+    return {"start": start, "counts": component.round(3).tolist()}
+
+
+def verify_peaks(peaks, parents, energy, counts, display_energy=None):
     """Attach diagnostics, then resolve only supported non-competing hypotheses."""
     energy,counts = np.asarray(energy),np.asarray(counts,dtype=float)
     cache = {}
@@ -288,6 +303,7 @@ def verify_peaks(peaks, parents, energy, counts):
                 group,_ = contexts[(peak["id"],c["key"])]
                 r = fitted(c["element"],c["family"],group)
                 if family_supported(c,group,r):
+                    c["fit"] = r
                     c["physical_status"]="supported_family"
                     c["evidence"]="Principal family corroborated by physical fits, including a resolved overlap where applicable."
     for peak in peaks:
@@ -356,6 +372,17 @@ def verify_peaks(peaks, parents, energy, counts):
         labels = {(c.get("element"),c["kind"],tuple(c.get("parent_ids",[]))) for c in supported}
         peak["automatic_choices"] = [c["key"] for c in supported] if len(labels)==1 or (peak.get("joint_fit") and all(c.get("physical_status")=="supported_overlap" for c in supported)) else []
         peak["status"] = "compatible" if peak["automatic_choices"] else "ambiguous" if peak["candidates"] else "unassigned"
+    display_energy = energy if display_energy is None else np.asarray(display_energy)
+    if len(display_energy) >= 2:
+        for peak in peaks:
+            for candidate in peak["candidates"]:
+                fit = candidate.get("fit", {})
+                context = contexts.get((peak["id"], candidate["key"]))
+                lines = candidate.pop("plot_lines", None)
+                if lines is None and context:
+                    lines = context[0]["lines"]
+                if lines and fit.get("valid") and fit["areas_counts"][0] > 0:
+                    candidate["plot_profile"] = plot_profile(display_energy, lines, fit)
     return {"method":"Native-count Poisson multiplets with positive local continua",
             "fitted_regions":len(cache),"parent_fits":parent_fits,
             "limits":"Compatibility rules are provisional, not posterior probabilities. Missing lines do not exclude an element. "

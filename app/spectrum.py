@@ -14,8 +14,8 @@ def validate_counts(counts):
     return counts
 
 
-def read_raw_spectrum(content):
-    """Accept UTF-8 text or bytes; numeric rows become zero-based channels."""
+def read_spectrum_file(content):
+    """Read counts and an optional exposure in the first nonblank line."""
     if isinstance(content, bytes):
         if len(content) > MAX_FILE_BYTES:
             raise ValueError("Please select a file smaller than 8 MB.")
@@ -27,8 +27,15 @@ def read_raw_spectrum(content):
         raise ValueError("Expected a text spectrum.")
     if len(content.encode("utf-8")) > MAX_FILE_BYTES:
         raise ValueError("Please select a file smaller than 8 MB.")
+    lines = content.lstrip("\ufeff").splitlines()
+    header = next((line.strip() for line in lines if line.strip()), "")
+    match = re.fullmatch(r"#\s*(\+?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)", header)
+    exposure_seconds = float(match[1]) if match else None
+    if exposure_seconds == float("inf"):
+        exposure_seconds = None
+
     counts = []
-    for number, line in enumerate(content.lstrip("\ufeff").splitlines(), 1):
+    for number, line in enumerate(lines, 1):
         clean = line.strip()
         if not clean or clean.startswith("#"):
             continue
@@ -43,5 +50,10 @@ def read_raw_spectrum(content):
         if not value.is_finite() or value < 0 or value > MAX_SAFE_COUNT or value != value.to_integral_value():
             raise ValueError(f"Line {number}: counts must be nonnegative whole numbers within the supported numeric range.")
         counts.append(int(value))
-    return validate_counts(counts)
+    return {"counts": validate_counts(counts), "exposure_seconds": exposure_seconds}
+
+
+def read_raw_spectrum(content):
+    """Return original counts in zero-based channel order."""
+    return read_spectrum_file(content)["counts"]
 
